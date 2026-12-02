@@ -248,6 +248,8 @@ export function mediaAssetToBackgroundRef(asset: MediaAsset): MediaBackgroundRef
     color: asset.color,
     builtinKey: asset.builtinKey,
     lanUrl: asset.lanUrl,
+    nativeFilePath: asset.nativeFilePath,
+    nativeExternalPath: asset.nativeExternalPath,
     mimeType: asset.mimeType,
   };
 }

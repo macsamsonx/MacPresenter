@@ -17,6 +17,7 @@ import {
   setStoredAudiencePin,
 } from '@/sync/socketClient';
 import { getOrCreateAssetObjectUrl } from '@/modules/media/mediaImporter';
+import { getPlatformCapabilities, mediaStorageAdapter } from '@/native';
 
 declare global {
   interface Window {
@@ -29,12 +30,22 @@ type AudienceConnectionState = 'connected' | 'connecting' | 'disconnected' | 'pi
 /**
  * Pure audience presentation route mounted at `/output`.
  * Contains strictly 16:9 presentation content with zero controller chrome.
- * Supports real-time LAN Socket.IO sync, same-device offline BroadcastChannel fallback,
- * and future native iPadOS UIWindowScene injection.
+ *
+ * Operates in three clean modes:
+ * 1. Native iPadOS External Display (HDMI / AirPlay Extended WKWebView): receives state directly
+ *    from `ExternalDisplayManager.swift` via `window.__WORSHIPFLOW_NATIVE_STATE__` with zero network.
+ * 2. Local LAN Wireless Browser Receiver: receives real-time Socket.IO sync from host sync server.
+ * 3. Same-Device Offline Fallback: instant `BroadcastChannel` sync on the same browser.
  */
 export const AudienceDisplayPage: React.FC = () => {
+  const isNativeExternalHost =
+    getPlatformCapabilities().isNativeCapacitor ||
+    (typeof window !== 'undefined' && window.location.protocol === 'worshipflow:');
+
   const [outputState, setOutputState] = useState<OutputState>(() => createInitialOutputState());
-  const [connectionState, setConnectionState] = useState<AudienceConnectionState>('connecting');
+  const [connectionState, setConnectionState] = useState<AudienceConnectionState>(() =>
+    isNativeExternalHost ? 'connected' : 'connecting',
+  );
   const [audiencePin, setAudiencePin] = useState<string>(() => getStoredAudiencePin());
   const [pinDraft, setPinDraft] = useState<string>(() => getStoredAudiencePin());
   const [pinError, setPinError] = useState<string | null>(null);
@@ -44,15 +55,15 @@ export const AudienceDisplayPage: React.FC = () => {
 
   const applyIncomingState = useCallback((incoming: OutputState) => {
     if (!incoming) return;
-    // Always accept newer revisions or freshly reset sessions
     if (incoming.revision >= lastRevisionRef.current || incoming.revision === 0) {
       lastRevisionRef.current = incoming.revision;
       setOutputState(incoming);
     }
   }, []);
 
-  // Load local IndexedDB media assets (read-only) so same-device offline Blobs also resolve cleanly
+  // Load local IndexedDB media assets (read-only) so same-device browser offline Blobs resolve cleanly
   useEffect(() => {
+    if (isNativeExternalHost) return undefined;
     let active = true;
     const loadAssets = async () => {
       try {
@@ -71,25 +82,39 @@ export const AudienceDisplayPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [outputState.background?.assetId]);
+  }, [isNativeExternalHost, outputState.background?.assetId]);
 
   const resolveAssetUrl = useCallback(
     (ref: MediaBackgroundRef): string | undefined => {
+      // 1. Native iPadOS HDMI/AirPlay WKWebView serves app-local media from WorshipFlowBundleSchemeHandler
+      if (isNativeExternalHost && ref.nativeExternalPath) {
+        return ref.nativeExternalPath;
+      }
+
+      const nativeExternal = mediaStorageAdapter.resolveExternalDisplayUrl(ref);
+      if (nativeExternal && isNativeExternalHost) {
+        return nativeExternal;
+      }
+
+      // 2. Same-device browser IndexedDB Blob
       const local = localAssets[ref.assetId];
       if (local && !local.isBuiltin && local.blob) {
         return getOrCreateAssetObjectUrl(local);
       }
+
+      // 3. Local LAN media relay URL
       if (ref.lanUrl) {
-        return ref.lanUrl.startsWith('http')
-          ? ref.lanUrl
-          : `${getSyncServerOrigin()}${ref.lanUrl}`;
+        if (ref.lanUrl.startsWith('http')) return ref.lanUrl;
+        const origin = getSyncServerOrigin();
+        return origin ? `${origin}${ref.lanUrl}` : ref.lanUrl;
       }
+
       return undefined;
     },
-    [localAssets],
+    [isNativeExternalHost, localAssets],
   );
 
-  // 1. Native Swift / Capacitor external-display injection hook (Phase 2)
+  // 1. Native Swift / Capacitor external-display injection hook (zero-network HDMI & AirPlay)
   useEffect(() => {
     window.__WORSHIPFLOW_NATIVE_STATE__ = (nativeState: OutputState) => {
       applyIncomingState(nativeState);
@@ -100,9 +125,9 @@ export const AudienceDisplayPage: React.FC = () => {
     };
   }, [applyIncomingState]);
 
-  // 2. Same-device offline BroadcastChannel fallback
+  // 2. Same-device offline BroadcastChannel fallback (browser mode)
   useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return undefined;
+    if (isNativeExternalHost || typeof BroadcastChannel === 'undefined') return undefined;
     const channel = new BroadcastChannel(WORSHIPFLOW_BROADCAST_CHANNEL);
     channel.onmessage = (event: MessageEvent<{ type?: string; payload?: OutputState }>) => {
       if (event.data?.type === 'state' && event.data.payload) {
@@ -113,11 +138,15 @@ export const AudienceDisplayPage: React.FC = () => {
     return () => {
       channel.close();
     };
-  }, [applyIncomingState]);
+  }, [isNativeExternalHost, applyIncomingState]);
 
-  // 3. Local LAN Socket.IO real-time synchronization (read-only audience role)
+  // 3. Local LAN Socket.IO synchronization (only when running in browser wireless receiver mode)
   useEffect(() => {
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(getSyncServerOrigin(), {
+    if (isNativeExternalHost) return undefined;
+    const origin = getSyncServerOrigin();
+    if (!origin) return undefined;
+
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(origin, {
       transports: ['websocket', 'polling'],
       autoConnect: true,
       reconnection: true,
@@ -159,10 +188,10 @@ export const AudienceDisplayPage: React.FC = () => {
       socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [audiencePin, applyIncomingState]);
+  }, [isNativeExternalHost, audiencePin, applyIncomingState]);
 
   const handleToggleFullscreen = () => {
-    if (typeof document === 'undefined') return;
+    if (isNativeExternalHost || typeof document === 'undefined') return;
     if (!document.fullscreenElement) {
       void document.documentElement.requestFullscreen?.().catch(() => {});
     } else {
@@ -229,8 +258,8 @@ export const AudienceDisplayPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Discreet corner status indicator shown ONLY while disconnected/reconnecting */}
-      {connectionState !== 'connected' && (
+      {/* Discreet corner status badge shown ONLY while disconnected in browser wireless mode */}
+      {!isNativeExternalHost && connectionState !== 'connected' && (
         <div
           role="status"
           className="pointer-events-none fixed right-3 bottom-3 rounded-xs border border-[#303640] bg-[#101216]/85 px-2.5 py-1 text-[10px] font-medium text-[#9CA3AF]"

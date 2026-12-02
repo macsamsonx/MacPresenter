@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -11,18 +11,20 @@ import {
   Shield,
   Smartphone,
   Trash2,
+  Upload,
   Wifi,
   X,
 } from 'lucide-react';
 import { exportWorkspaceJson } from '@/db/repository';
 import { getPlatformCapabilities } from '@/native/capabilities';
 import { useSyncStore, useWorkspaceStore, type SettingsTab } from '@/store';
+import { OutputSettingsPanel } from './OutputSettingsPanel';
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: React.FC<{ className?: string }> }> = [
+  { id: 'outputs', label: 'Output Settings', icon: Monitor },
   { id: 'sync', label: 'Wireless Sync & Pairing', icon: Wifi },
-  { id: 'outputs', label: 'Output Adapters', icon: Monitor },
   { id: 'native', label: 'Native iPadOS', icon: Smartphone },
-  { id: 'shortcuts', label: 'Shortcuts & Data', icon: Keyboard },
+  { id: 'shortcuts', label: 'Backup & Shortcuts', icon: Keyboard },
 ];
 
 export const SettingsModal: React.FC = () => {
@@ -31,9 +33,9 @@ export const SettingsModal: React.FC = () => {
   const openSettings = useWorkspaceStore((s) => s.openSettings);
   const closeSettings = useWorkspaceStore((s) => s.closeSettings);
   const resetToSampleService = useWorkspaceStore((s) => s.resetToSampleService);
+  const importServiceBackup = useWorkspaceStore((s) => s.importServiceBackup);
   const showToast = useWorkspaceStore((s) => s.showToast);
 
-  const adapters = useSyncStore((s) => s.adapters);
   const serverInfo = useSyncStore((s) => s.serverInfo);
   const presence = useSyncStore((s) => s.presence);
   const refreshServerInfo = useSyncStore((s) => s.refreshServerInfo);
@@ -44,6 +46,10 @@ export const SettingsModal: React.FC = () => {
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (settingsOpen) {
@@ -77,6 +83,19 @@ export const SettingsModal: React.FC = () => {
     showToast('Exported offline workspace backup JSON.');
   };
 
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const text = await file.text();
+      const res = await importServiceBackup(text);
+      setImportFeedback(res);
+    } catch {
+      setImportFeedback({ ok: false, message: 'Could not read selected backup file.' });
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -84,7 +103,7 @@ export const SettingsModal: React.FC = () => {
       aria-label="WorshipFlow settings"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
     >
-      <div className="flex h-[560px] max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xs border border-[#303640] bg-[#1C2027] shadow-2xl">
+      <div className="flex h-[600px] max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xs border border-[#303640] bg-[#1C2027] shadow-2xl">
         {/* Modal Header */}
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#303640] px-4">
           <div className="flex items-center gap-2">
@@ -95,7 +114,7 @@ export const SettingsModal: React.FC = () => {
             type="button"
             onClick={() => closeSettings()}
             aria-label="Close settings"
-            className="flex h-7 w-7 items-center justify-center rounded-xs text-[#9CA3AF] hover:bg-[#101216] hover:text-[#F5F5F5]"
+            className="flex h-8 w-8 items-center justify-center rounded-xs text-[#9CA3AF] hover:bg-[#101216] hover:text-[#F5F5F5]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -114,13 +133,13 @@ export const SettingsModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openSettings(tab.id)}
-                      className={`flex h-9 w-full items-center gap-2 rounded-xs px-2.5 text-left text-xs font-medium transition-colors ${
+                      className={`flex h-10 w-full items-center gap-2 rounded-xs px-2.5 text-left text-xs font-medium transition-colors ${
                         active
                           ? 'bg-[#3B82F6]/20 text-[#3B82F6] ring-1 ring-[#3B82F6]/50'
                           : 'text-[#9CA3AF] hover:bg-[#1C2027] hover:text-[#F5F5F5]'
                       }`}
                     >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <Icon className="h-4 w-4 shrink-0" />
                       {tab.label}
                     </button>
                   </li>
@@ -131,6 +150,8 @@ export const SettingsModal: React.FC = () => {
 
           {/* Active Tab Content */}
           <div className="flex-1 overflow-y-auto p-4 text-xs">
+            {settingsTab === 'outputs' && <OutputSettingsPanel />}
+
             {settingsTab === 'sync' && (
               <div className="space-y-4">
                 <div>
@@ -138,8 +159,8 @@ export const SettingsModal: React.FC = () => {
                     Local Wi-Fi Synchronization (LAN Only)
                   </h3>
                   <p className="mt-1 text-[#9CA3AF]">
-                    Connect an iPad controller and an audience screen on the same local Wi-Fi
-                    network. Control commands are restricted to authorized paired devices.
+                    Connect browser audience screens (`/output`) and companion controllers on the
+                    same local Wi-Fi network. Control access is restricted to paired devices.
                   </p>
                 </div>
 
@@ -147,28 +168,28 @@ export const SettingsModal: React.FC = () => {
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="rounded-xs border border-[#303640] bg-[#101216] p-3">
                     <div className="text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                      LAN Controller URL (iPad)
+                      LAN Controller URL
                     </div>
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <code className="truncate font-mono text-[11px] text-[#3B82F6]">
-                        {serverInfo?.controllerUrl ?? window.location.origin}
+                        {serverInfo?.controllerUrl ??
+                          (caps.isNativeCapacitor
+                            ? 'Standalone Offline (No Host Needed)'
+                            : window.location.origin)}
                       </code>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void copyText(
-                            'ctrl',
-                            serverInfo?.controllerUrl ?? window.location.origin,
-                          )
-                        }
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-[#303640] text-[#9CA3AF] hover:text-[#F5F5F5]"
-                      >
-                        {copiedKey === 'ctrl' ? (
-                          <Check className="h-3 w-3 text-[#22C55E]" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
+                      {serverInfo?.controllerUrl && (
+                        <button
+                          type="button"
+                          onClick={() => void copyText('ctrl', serverInfo.controllerUrl)}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-[#303640] text-[#9CA3AF] hover:text-[#F5F5F5]"
+                        >
+                          {copiedKey === 'ctrl' ? (
+                            <Check className="h-3 w-3 text-[#22C55E]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -178,24 +199,24 @@ export const SettingsModal: React.FC = () => {
                     </div>
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <code className="truncate font-mono text-[11px] text-[#22C55E]">
-                        {serverInfo?.audienceUrl ?? `${window.location.origin}/output`}
+                        {serverInfo?.audienceUrl ??
+                          (caps.isNativeCapacitor
+                            ? 'Native HDMI / AirPlay Output'
+                            : `${window.location.origin}/output`)}
                       </code>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void copyText(
-                            'out',
-                            serverInfo?.audienceUrl ?? `${window.location.origin}/output`,
-                          )
-                        }
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-[#303640] text-[#9CA3AF] hover:text-[#F5F5F5]"
-                      >
-                        {copiedKey === 'out' ? (
-                          <Check className="h-3 w-3 text-[#22C55E]" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
+                      {serverInfo?.audienceUrl && (
+                        <button
+                          type="button"
+                          onClick={() => void copyText('out', serverInfo.audienceUrl)}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-[#303640] text-[#9CA3AF] hover:text-[#F5F5F5]"
+                        >
+                          {copiedKey === 'out' ? (
+                            <Check className="h-3 w-3 text-[#22C55E]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -208,8 +229,7 @@ export const SettingsModal: React.FC = () => {
                         Remote Controller Pairing PIN
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                        Enter this 6-digit PIN on an iPad or secondary controller to grant control
-                        access.
+                        Enter this 6-digit PIN on a secondary LAN controller to authorize control.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -242,7 +262,6 @@ export const SettingsModal: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Optional Read-Only Audience PIN Lock */}
                   {serverInfo && (
                     <div className="mt-3 flex items-center justify-between border-t border-[#303640] pt-3">
                       <div className="flex items-center gap-2">
@@ -324,73 +343,11 @@ export const SettingsModal: React.FC = () => {
                     ))}
                     {presence.pairedDevices.length === 0 && (
                       <div className="rounded-xs border border-dashed border-[#303640] p-3 text-center text-[#9CA3AF]">
-                        No active sync server session detected. WorshipFlow continues running
-                        offline locally.
+                        No active wireless LAN server connected. WorshipFlow operates 100% offline
+                        locally.
                       </div>
                     )}
                   </div>
-                </div>
-              </div>
-            )}
-
-            {settingsTab === 'outputs' && (
-              <div className="space-y-3">
-                <div>
-                  <h3 className="text-sm font-semibold text-[#F5F5F5]">
-                    Output Adapter Architecture
-                  </h3>
-                  <p className="mt-1 text-[#9CA3AF]">
-                    WorshipFlow decouples the presentation engine from display transports so
-                    wireless receivers, native HDMI, AirPlay, and stage monitors share one
-                    consistent 16:9 pipeline.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  {adapters.map((adapter) => {
-                    const isReserved = !adapter.available && Boolean(adapter.reservedPhase);
-                    const statusColor =
-                      adapter.status === 'connected'
-                        ? 'text-[#22C55E] border-[#22C55E]/50 bg-[#22C55E]/15'
-                        : adapter.status === 'auth-required'
-                          ? 'text-[#F59E0B] border-[#F59E0B]/50 bg-[#F59E0B]/15'
-                          : 'text-[#9CA3AF] border-[#303640] bg-[#1C2027]';
-
-                    return (
-                      <div
-                        key={adapter.id}
-                        className={`rounded-xs border p-3 ${
-                          isReserved
-                            ? 'border-[#303640]/70 bg-[#101216]/60 opacity-80'
-                            : 'border-[#303640] bg-[#101216]'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-[#F5F5F5]">{adapter.name}</span>
-                              {adapter.reservedPhase && (
-                                <span className="rounded-xs border border-[#303640] bg-[#1C2027] px-1.5 py-0.5 text-[9px] font-semibold text-[#9CA3AF] uppercase">
-                                  {adapter.reservedPhase}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
-                              {adapter.description}
-                            </p>
-                            {adapter.detail && (
-                              <p className="mt-1 text-[10px] text-[#9CA3AF]/80">{adapter.detail}</p>
-                            )}
-                          </div>
-                          <span
-                            className={`shrink-0 rounded-xs border px-2 py-0.5 text-[10px] font-semibold uppercase ${statusColor}`}
-                          >
-                            {isReserved ? 'Disabled (Web)' : adapter.status}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
                 </div>
               </div>
             )}
@@ -399,64 +356,69 @@ export const SettingsModal: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <h3 className="text-sm font-semibold text-[#F5F5F5]">
-                    Native iPadOS Packaging Architecture
+                    Native iPadOS Application Architecture
                   </h3>
                   <p className="mt-1 text-[#9CA3AF]">
-                    Phase 1 establishes Capacitor configuration and the Swift/UIKit external
-                    display scaffold. Browser runtimes cannot drive independent HDMI or AirPlay
-                    extended windows; native Xcode compilation occurs on macOS in Phase 2.
+                    WorshipFlow targets <strong>iPadOS {caps.minSupportedIPadOS}+</strong> via
+                    Capacitor 9 (Swift Package Manager) with an embedded Swift/UIKit external
+                    display engine that requires no Safari, no internet connection, and no Windows
+                    computer for HDMI presentations.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="rounded-xs border border-[#303640] bg-[#101216] p-3">
                     <div className="text-[10px] text-[#9CA3AF] uppercase">Current Runtime</div>
-                    <div className="mt-1 font-semibold text-[#F5F5F5]">
-                      {caps.isNativeCapacitor ? 'Capacitor Native iPadOS' : 'Web Browser Runtime'}
-                    </div>
+                    <div className="mt-1 font-semibold text-[#F5F5F5]">{caps.runtimeLabel}</div>
                   </div>
                   <div className="rounded-xs border border-[#303640] bg-[#101216] p-3">
-                    <div className="text-[10px] text-[#9CA3AF] uppercase">Offline Storage</div>
+                    <div className="text-[10px] text-[#9CA3AF] uppercase">Durable Media Storage</div>
                     <div className="mt-1 font-semibold text-[#F5F5F5]">
-                      Dexie.js IndexedDB (Offline-First)
+                      {caps.supportsNativeFilesystem
+                        ? 'Capacitor Directory.Data + Dexie'
+                        : 'Dexie IndexedDB (Browser Mode)'}
                     </div>
                   </div>
                   <div className="rounded-xs border border-[#303640] bg-[#101216] p-3">
                     <div className="text-[10px] text-[#9CA3AF] uppercase">Native HDMI / AirPlay</div>
-                    <div className="mt-1 font-semibold text-[#F59E0B]">
+                    <div
+                      className={`mt-1 font-semibold ${
+                        caps.supportsNativeHdmi ? 'text-[#22C55E]' : 'text-[#F59E0B]'
+                      }`}
+                    >
                       {caps.supportsNativeHdmi
-                        ? 'Active via UIWindowScene'
-                        : 'Scaffold Ready · Requires Xcode Build'}
+                        ? 'Active · Swift UIWindowScene Bridge'
+                        : 'Implemented in ios/ · Requires macOS Build'}
                     </div>
                   </div>
                   <div className="rounded-xs border border-[#303640] bg-[#101216] p-3">
-                    <div className="text-[10px] text-[#9CA3AF] uppercase">Distribution Targets</div>
-                    <div className="mt-1 font-semibold text-[#F5F5F5]">
-                      TestFlight & iPadOS App Store
+                    <div className="text-[10px] text-[#9CA3AF] uppercase">Bundle Identifier</div>
+                    <div className="mt-1 font-mono text-[11px] font-semibold text-[#3B82F6]">
+                      app.worshipflow.ipad
                     </div>
                   </div>
                 </div>
 
                 <div className="rounded-xs border border-[#303640] bg-[#101216] p-3 text-[11px] leading-relaxed text-[#9CA3AF]">
                   <div className="mb-1 font-semibold text-[#F5F5F5]">
-                    Included Phase 1 Native Artifacts
+                    Integrated Native iPadOS Components (`ios/App/App/WorshipFlow/`)
                   </div>
                   <ul className="list-disc space-y-1 pl-4">
                     <li>
-                      <code className="text-[#F5F5F5]">capacitor.config.ts</code> — configured for{' '}
-                      <code className="text-[#F5F5F5]">app.worshipflow.ipad</code> offline bundle.
+                      <code className="text-[#F5F5F5]">WorshipFlowBundleSchemeHandler.swift</code> —
+                      offline WKURLSchemeHandler serving bundled `/output` assets &amp; durable local
+                      media (`/__wf_media__/`) with HTTP Range video streaming.
                     </li>
                     <li>
-                      <code className="text-[#F5F5F5]">
-                        native/ios/WorshipFlowExternalDisplay/ExternalDisplayManager.swift
-                      </code>{' '}
-                      — UIKit external-display <code>UIWindowScene</code> manager.
+                      <code className="text-[#F5F5F5]">ExternalDisplayManager.swift</code> &amp;{' '}
+                      <code className="text-[#F5F5F5]">ExternalDisplaySceneDelegate.swift</code> —
+                      independent `UIWindowScene` lifecycle for HDMI &amp; AirPlay Extended displays
+                      with strict `/output`-only navigation guard and mirroring detection.
                     </li>
                     <li>
-                      <code className="text-[#F5F5F5]">
-                        native/ios/WorshipFlowExternalDisplay/ExternalDisplayPlugin.swift
-                      </code>{' '}
-                      — Capacitor bridge matching <code>src/native/externalDisplayBridge.ts</code>.
+                      <code className="text-[#F5F5F5]">ExternalDisplayPlugin.swift</code> &amp;{' '}
+                      <code className="text-[#F5F5F5]">ScreenWakePlugin.swift</code> — registered in{' '}
+                      <code className="text-[#F5F5F5]">WorshipFlowBridgeViewController.swift</code>.
                     </li>
                   </ul>
                 </div>
@@ -467,36 +429,23 @@ export const SettingsModal: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <h3 className="text-sm font-semibold text-[#F5F5F5]">
-                    Operator Keyboard Shortcuts
+                    Offline Service Backup &amp; Restore
                   </h3>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    {[
-                      ['→ / ↓ / Space', 'Next slide'],
-                      ['← / ↑', 'Previous slide'],
-                      ['B', 'Toggle Blackout'],
-                      ['R', 'Restore output'],
-                      ['C', 'Clear text layer'],
-                      ['E', 'Toggle Live / Edit mode'],
-                    ].map(([key, desc]) => (
-                      <div
-                        key={key}
-                        className="flex items-center justify-between rounded-xs border border-[#303640] bg-[#101216] px-2.5 py-2"
-                      >
-                        <span className="text-[#9CA3AF]">{desc}</span>
-                        <kbd className="rounded-xs border border-[#303640] bg-[#1C2027] px-1.5 py-0.5 font-mono text-[10px] text-[#F5F5F5]">
-                          {key}
-                        </kbd>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="border-t border-[#303640] pt-4">
-                  <h3 className="text-sm font-semibold text-[#F5F5F5]">Offline Data Management</h3>
                   <p className="mt-1 text-[#9CA3AF]">
-                    All playlists, presentations, songs, and imported media are stored locally in
-                    IndexedDB via Dexie.js.
+                    Export playlists, presentations, and songs to a JSON backup file, or restore a
+                    validated backup atomically (invalid files are rejected without affecting
+                    existing service data).
                   </p>
+
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={(e) => void handleRestoreFile(e)}
+                    className="hidden"
+                    aria-label="Import service backup JSON"
+                  />
+
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -504,7 +453,16 @@ export const SettingsModal: React.FC = () => {
                       className="flex h-9 items-center gap-1.5 rounded-xs border border-[#303640] bg-[#101216] px-3 text-xs font-medium text-[#F5F5F5] hover:border-[#3B82F6]"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Export Service JSON
+                      Export Backup JSON
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => backupInputRef.current?.click()}
+                      className="flex h-9 items-center gap-1.5 rounded-xs border border-[#3B82F6]/60 bg-[#3B82F6]/15 px-3 text-xs font-medium text-[#F5F5F5] hover:bg-[#3B82F6]"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Restore Backup JSON
                     </button>
 
                     {!confirmReset ? (
@@ -537,6 +495,47 @@ export const SettingsModal: React.FC = () => {
                         </button>
                       </div>
                     )}
+                  </div>
+
+                  {importFeedback && (
+                    <div
+                      role="status"
+                      className={`mt-2.5 rounded-xs border px-3 py-2 text-xs ${
+                        importFeedback.ok
+                          ? 'border-[#22C55E]/60 bg-[#22C55E]/15 text-[#22C55E]'
+                          : 'border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444]'
+                      }`}
+                    >
+                      {importFeedback.message}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-[#303640] pt-4">
+                  <h3 className="text-sm font-semibold text-[#F5F5F5]">
+                    Hardware Keyboard &amp; Trackpad Shortcuts
+                  </h3>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    {[
+                      ['→ / ↓ / Space', 'Next slide'],
+                      ['← / ↑', 'Previous slide'],
+                      ['B', 'Toggle Blackout'],
+                      ['R', 'Restore output'],
+                      ['C', 'Clear text layer'],
+                      ['T', 'Toggle 16:9 Test Pattern'],
+                      ['E', 'Toggle Live / Edit mode'],
+                      ['O', 'Open Output Settings'],
+                    ].map(([key, desc]) => (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between rounded-xs border border-[#303640] bg-[#101216] px-2.5 py-2"
+                      >
+                        <span className="text-[#9CA3AF]">{desc}</span>
+                        <kbd className="rounded-xs border border-[#303640] bg-[#1C2027] px-1.5 py-0.5 font-mono text-[10px] text-[#F5F5F5]">
+                          {key}
+                        </kbd>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

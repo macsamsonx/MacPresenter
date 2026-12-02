@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { MediaBackgroundRef } from '@/types';
 import { BUILTIN_BACKDROPS } from '@/modules/media/builtinAssets';
 
@@ -7,6 +7,7 @@ interface BackgroundLayerProps {
   visible: boolean;
   resolvedUrl?: string;
   animateMotion?: boolean;
+  onMediaError?: (background: MediaBackgroundRef) => void;
 }
 
 const MotionBackdrop: React.FC<{ variant: string; animate: boolean }> = ({ variant, animate }) => {
@@ -56,7 +57,6 @@ const MotionBackdrop: React.FC<{ variant: string; animate: boolean }> = ({ varia
     );
   }
 
-  // Default: sanctuary-drift
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0A101D]">
       <div
@@ -82,7 +82,10 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = ({
   visible,
   resolvedUrl,
   animateMotion = true,
+  onMediaError,
 }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   if (!visible || !background) {
     return <div className="absolute inset-0 bg-black transition-opacity duration-200" />;
   }
@@ -110,10 +113,15 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = ({
 
   if (background.kind === 'image') {
     const builtin = background.builtinKey ? BUILTIN_BACKDROPS[background.builtinKey] : undefined;
-    const src = resolvedUrl || background.lanUrl || builtin?.svgDataUri;
+    const src = resolvedUrl || background.nativeExternalPath || background.lanUrl || builtin?.svgDataUri;
 
-    if (!src) {
-      return <div className="absolute inset-0 bg-[#101216]" />;
+    if (!src || failedSrc === src) {
+      return (
+        <div
+          data-testid="media-missing-fallback"
+          className="absolute inset-0 bg-[#0A0C10]"
+        />
+      );
     }
 
     return (
@@ -121,15 +129,24 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = ({
         src={src}
         alt={background.name}
         draggable={false}
+        onError={() => {
+          setFailedSrc(src);
+          onMediaError?.(background);
+        }}
         className="absolute inset-0 h-full w-full object-cover select-none"
       />
     );
   }
 
   if (background.kind === 'video') {
-    const src = resolvedUrl || background.lanUrl;
-    if (!src) {
-      return <div className="absolute inset-0 bg-[#101216]" />;
+    const src = resolvedUrl || background.nativeExternalPath || background.lanUrl;
+    if (!src || failedSrc === src) {
+      return (
+        <div
+          data-testid="media-missing-fallback"
+          className="absolute inset-0 bg-[#0A0C10]"
+        />
+      );
     }
 
     return (
@@ -140,6 +157,10 @@ export const BackgroundLayer: React.FC<BackgroundLayerProps> = ({
         loop
         muted
         playsInline
+        onError={() => {
+          setFailedSrc(src);
+          onMediaError?.(background);
+        }}
         className="absolute inset-0 h-full w-full object-cover"
       />
     );

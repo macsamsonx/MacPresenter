@@ -1,82 +1,90 @@
 import type { PairingSuccessResponse, ServerInfoResponse } from '@/types';
+import { getPlatformCapabilities } from '@/native/capabilities';
+import { storageAdapter } from '@/native/storageAdapter';
 
 const TOKEN_STORAGE_KEY = 'worshipflow_controller_token_v1';
 const DEVICE_NAME_STORAGE_KEY = 'worshipflow_device_name_v1';
 const AUDIENCE_PIN_STORAGE_KEY = 'worshipflow_audience_pin_v1';
+const CUSTOM_SYNC_URL_STORAGE_KEY = 'worshipflow_custom_sync_url_v2';
 
 export function getStoredControllerToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  return storageAdapter.getItem(TOKEN_STORAGE_KEY);
 }
 
 export function setStoredControllerToken(token: string | null): void {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota / private mode failures
+  if (token) {
+    storageAdapter.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    storageAdapter.removeItem(TOKEN_STORAGE_KEY);
   }
 }
 
 export function getStoredDeviceName(): string {
-  try {
-    const saved = localStorage.getItem(DEVICE_NAME_STORAGE_KEY);
-    if (saved) return saved;
-  } catch {
-    // ignore
-  }
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  if (/iPad/i.test(ua)) return 'iPad Controller';
-  if (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1) {
-    return 'iPad Controller';
-  }
-  if (/Windows/i.test(ua)) return 'Windows Console';
+  const saved = storageAdapter.getItem(DEVICE_NAME_STORAGE_KEY);
+  if (saved) return saved;
+  const caps = getPlatformCapabilities();
+  if (caps.isNativeCapacitor && caps.platform === 'ios') return 'WorshipFlow iPad (Native)';
+  if (caps.isIPadDevice) return 'iPad Controller';
+  if (caps.isWindowsDevBrowser) return 'Windows Console';
   return 'WorshipFlow Console';
 }
 
 export function setStoredDeviceName(name: string): void {
-  try {
-    localStorage.setItem(DEVICE_NAME_STORAGE_KEY, name);
-  } catch {
-    // ignore
-  }
+  storageAdapter.setItem(DEVICE_NAME_STORAGE_KEY, name);
 }
 
 export function getStoredAudiencePin(): string {
-  try {
-    return localStorage.getItem(AUDIENCE_PIN_STORAGE_KEY) ?? '';
-  } catch {
-    return '';
-  }
+  return storageAdapter.getItem(AUDIENCE_PIN_STORAGE_KEY) ?? '';
 }
 
 export function setStoredAudiencePin(pin: string): void {
-  try {
-    if (pin) {
-      localStorage.setItem(AUDIENCE_PIN_STORAGE_KEY, pin);
-    } else {
-      localStorage.removeItem(AUDIENCE_PIN_STORAGE_KEY);
-    }
-  } catch {
-    // ignore
+  if (pin) {
+    storageAdapter.setItem(AUDIENCE_PIN_STORAGE_KEY, pin);
+  } else {
+    storageAdapter.removeItem(AUDIENCE_PIN_STORAGE_KEY);
+  }
+}
+
+export function getCustomSyncServerUrl(): string | null {
+  const raw = storageAdapter.getItem(CUSTOM_SYNC_URL_STORAGE_KEY)?.trim();
+  return raw ? raw.replace(/\/+$/, '') : null;
+}
+
+export function setCustomSyncServerUrl(url: string | null): void {
+  const cleaned = url?.trim().replace(/\/+$/, '') ?? '';
+  if (cleaned) {
+    storageAdapter.setItem(CUSTOM_SYNC_URL_STORAGE_KEY, cleaned);
+  } else {
+    storageAdapter.removeItem(CUSTOM_SYNC_URL_STORAGE_KEY);
   }
 }
 
 export function isBrowserLocalhost(): boolean {
+  if (getPlatformCapabilities().isNativeCapacitor) return false;
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname;
   return host === 'localhost' || host === '127.0.0.1' || host === '::1';
 }
 
-export function getSyncServerOrigin(): string {
-  if (typeof window === 'undefined') return 'http://127.0.0.1:3001';
-  // Vite dev/preview server proxies /api and /socket.io directly to the local Node.js sync server.
+/**
+ * Resolves the optional local wireless sync server origin.
+ * - On Native iPadOS: returns `null` unless the operator explicitly enters a companion LAN server URL.
+ *   Never relies on localhost:5173 or a dev server in production iPad builds.
+ * - On Web / Windows Dev: uses custom URL if set, otherwise `window.location.origin` (Vite proxy).
+ */
+export function getSyncServerOrigin(): string | null {
+  const custom = getCustomSyncServerUrl();
+  if (custom) return custom;
+
+  if (getPlatformCapabilities().requiresExplicitSyncServer) {
+    return null;
+  }
+
+  if (typeof window === 'undefined') return null;
+  const protocol = window.location.protocol;
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    return null;
+  }
   return window.location.origin;
 }
 
@@ -85,8 +93,10 @@ function authHeaders(token?: string | null): Record<string, string> {
   return active ? { 'x-worshipflow-token': active } : {};
 }
 
-export async function fetchServerInfo(token?: string | null): Promise<ServerInfoResponse> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/server-info`, {
+export async function fetchServerInfo(token?: string | null): Promise<ServerInfoResponse | null> {
+  const origin = getSyncServerOrigin();
+  if (!origin) return null;
+  const res = await fetch(`${origin}/api/server-info`, {
     headers: {
       ...authHeaders(token),
     },
@@ -100,7 +110,11 @@ export async function fetchServerInfo(token?: string | null): Promise<ServerInfo
 export async function bootstrapLocalHostController(
   deviceName = getStoredDeviceName(),
 ): Promise<PairingSuccessResponse> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/pair/local-host`, {
+  const origin = getSyncServerOrigin();
+  if (!origin) {
+    throw new Error('No local wireless sync server configured.');
+  }
+  const res = await fetch(`${origin}/api/pair/local-host`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceName }),
@@ -119,7 +133,11 @@ export async function pairControllerWithPin(
   pin: string,
   deviceName = getStoredDeviceName(),
 ): Promise<PairingSuccessResponse> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/pair`, {
+  const origin = getSyncServerOrigin();
+  if (!origin) {
+    throw new Error('Configure a companion LAN sync server URL before pairing.');
+  }
+  const res = await fetch(`${origin}/api/pair`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pin, deviceName, role: 'controller' }),
@@ -134,8 +152,10 @@ export async function pairControllerWithPin(
   return data;
 }
 
-export async function regeneratePairingPin(): Promise<string> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/pairing/regenerate-pin`, {
+export async function regeneratePairingPin(): Promise<string | null> {
+  const origin = getSyncServerOrigin();
+  if (!origin) return null;
+  const res = await fetch(`${origin}/api/pairing/regenerate-pin`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -150,7 +170,9 @@ export async function regeneratePairingPin(): Promise<string> {
 }
 
 export async function revokePairedDevice(deviceId: string): Promise<void> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/pairing/revoke`, {
+  const origin = getSyncServerOrigin();
+  if (!origin) return;
+  const res = await fetch(`${origin}/api/pairing/revoke`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -166,8 +188,10 @@ export async function revokePairedDevice(deviceId: string): Promise<void> {
 export async function toggleAudiencePinLock(enabled: boolean): Promise<{
   audiencePinEnabled: boolean;
   audiencePin: string;
-}> {
-  const res = await fetch(`${getSyncServerOrigin()}/api/pairing/audience-pin`, {
+} | null> {
+  const origin = getSyncServerOrigin();
+  if (!origin) return null;
+  const res = await fetch(`${origin}/api/pairing/audience-pin`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -186,23 +210,21 @@ export async function uploadMediaToLanRelay(
   blob: Blob,
   mimeType: string,
 ): Promise<string | undefined> {
+  const origin = getSyncServerOrigin();
+  if (!origin) return undefined;
   try {
-    const res = await fetch(
-      `${getSyncServerOrigin()}/api/media/${encodeURIComponent(assetId)}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': mimeType || blob.type || 'application/octet-stream',
-          ...authHeaders(),
-        },
-        body: blob,
+    const res = await fetch(`${origin}/api/media/${encodeURIComponent(assetId)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': mimeType || blob.type || 'application/octet-stream',
+        ...authHeaders(),
       },
-    );
+      body: blob,
+    });
     if (!res.ok) return undefined;
     const data = (await res.json()) as { lanUrl?: string };
     return data.lanUrl;
   } catch {
-    // Offline mode: local IndexedDB Blob still works without LAN sync server
     return undefined;
   }
 }

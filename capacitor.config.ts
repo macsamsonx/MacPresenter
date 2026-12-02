@@ -1,14 +1,20 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+/**
+ * WorshipFlow Capacitor Configuration (iPadOS 16.0+)
+ *
+ * Production builds bundle all frontend assets locally inside ios/App/App/public
+ * and serve them from the internal `worshipflow://localhost` scheme with zero
+ * dependency on Safari, localhost:5173, Wi-Fi, or a Windows host computer.
+ */
 const config: CapacitorConfig = {
   appId: 'app.worshipflow.ipad',
   appName: 'WorshipFlow',
   webDir: 'dist',
   backgroundColor: '#101216',
   server: {
-    // Production iPadOS builds run 100% offline from the local Capacitor bundle.
-    // No remote server URL is required for native HDMI/AirPlay operation.
     iosScheme: 'worshipflow',
+    hostname: 'localhost',
   },
   ios: {
     contentInset: 'never',
@@ -16,6 +22,14 @@ const config: CapacitorConfig = {
     preferredContentMode: 'desktop',
     limitsNavigationsToAppBoundDomains: true,
     allowsLinkPreview: false,
+    scrollEnabled: false,
+  },
+  plugins: {
+    StatusBar: {
+      style: 'DARK',
+      backgroundColor: '#101216',
+      overlaysWebView: false,
+    },
   },
 };
 

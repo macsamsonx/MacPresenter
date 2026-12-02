@@ -1,13 +1,15 @@
 import type { MediaAsset } from '@/types';
+import { mediaStorageAdapter } from '@/native/mediaStorageAdapter';
 import { nativeFileBridge } from '@/native/nativeFileBridge';
 import { uploadMediaToLanRelay } from '@/sync/socketClient';
 
 const objectUrlCache = new Map<string, string>();
 
-const SUPPORTED_IMAGE_PREFIX = 'image/';
-const SUPPORTED_VIDEO_PREFIX = 'video/';
-
 export function getOrCreateAssetObjectUrl(asset: MediaAsset): string | undefined {
+  // Prefer durable native filesystem URI when running inside iPadOS Capacitor shell
+  const nativeUri = mediaStorageAdapter.getCachedControllerUri(asset.id);
+  if (nativeUri) return nativeUri;
+
   if (!asset.blob) return asset.lanUrl;
   const cached = objectUrlCache.get(asset.id);
   if (cached) return cached;
@@ -41,30 +43,56 @@ export async function processImportedMediaFiles(
   const errors: string[] = [];
 
   for (const { file } of normalized) {
-    const isImage = file.type.startsWith(SUPPORTED_IMAGE_PREFIX);
-    const isVideo = file.type.startsWith(SUPPORTED_VIDEO_PREFIX);
-
-    if (!isImage && !isVideo) {
-      errors.push(`Unsupported file type "${file.name}" (${file.type || 'unknown'}).`);
+    const validation = nativeFileBridge.validateFile(file);
+    if (!validation.ok) {
+      errors.push(validation.error);
       continue;
     }
 
     const id = `media-user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const cleanName = file.name.replace(/\.[^/.]+$/, '') || file.name;
+    const mimeType =
+      file.type || (validation.kind === 'video' ? 'video/mp4' : 'image/png');
 
-    // Upload to local LAN relay if sync server is reachable so /output on other devices can render it
-    const lanUrl = await uploadMediaToLanRelay(id, file, file.type);
+    let nativeFilePath: string | undefined;
+    let nativeExternalPath: string | undefined;
+
+    // On Native iPadOS, write durably to app-local Directory.Data before adding to Dexie
+    if (mediaStorageAdapter.isNativeFilesystemActive()) {
+      try {
+        const persisted = await mediaStorageAdapter.saveMediaFile(id, file, file.name, mimeType);
+        if (persisted) {
+          nativeFilePath = persisted.nativeFilePath;
+          nativeExternalPath = persisted.nativeExternalPath;
+        }
+      } catch (err) {
+        errors.push(
+          `Failed to save "${file.name}" to app-local storage: ${
+            err instanceof Error ? err.message : 'write error'
+          }`,
+        );
+        continue;
+      }
+    }
+
+    // Upload to local LAN relay only when a sync server is active (skipped cleanly in standalone offline iPad mode)
+    const lanUrl = await uploadMediaToLanRelay(id, file, mimeType);
 
     const asset: MediaAsset = {
       id,
       name: cleanName,
-      kind: isVideo ? 'video' : 'image',
-      category: isVideo ? 'video' : 'image',
-      mimeType: file.type,
-      blob: file,
+      kind: validation.kind,
+      category: validation.kind,
+      mimeType,
+      // On native iPadOS, the durable file lives in Directory.Data so IndexedDB stays fast and compact;
+      // on web, keep the full Blob in Dexie IndexedDB for offline browser persistence.
+      blob: mediaStorageAdapter.isNativeFilesystemActive() ? undefined : file,
       lanUrl,
+      nativeFilePath,
+      nativeExternalPath,
       sizeBytes: file.size,
       isBuiltin: false,
+      missing: false,
       createdAt: Date.now(),
     };
 

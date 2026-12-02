@@ -38,6 +38,7 @@ export const WorkspaceShell: React.FC = () => {
   const setLeftTab = useWorkspaceStore((s) => s.setLeftTab);
   const mode = useWorkspaceStore((s) => s.mode);
   const setMode = useWorkspaceStore((s) => s.setMode);
+  const openSettings = useWorkspaceStore((s) => s.openSettings);
   const toastMessage = useWorkspaceStore((s) => s.toastMessage);
   const clearToast = useWorkspaceStore((s) => s.clearToast);
 
@@ -53,6 +54,7 @@ export const WorkspaceShell: React.FC = () => {
   const nextSlide = useEngineStore((s) => s.nextSlide);
   const previousSlide = useEngineStore((s) => s.previousSlide);
   const toggleBlackout = useEngineStore((s) => s.toggleBlackout);
+  const toggleTestPattern = useEngineStore((s) => s.toggleTestPattern);
   const restoreOutput = useEngineStore((s) => s.restoreOutput);
   const clearText = useEngineStore((s) => s.clearText);
 
@@ -64,7 +66,7 @@ export const WorkspaceShell: React.FC = () => {
     });
   }, [hydrate, initSync]);
 
-  // Production keyboard shortcuts (disabled while typing inside form inputs)
+  // Production keyboard & iPad hardware keyboard shortcuts (disabled while typing inside inputs)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -80,55 +82,71 @@ export const WorkspaceShell: React.FC = () => {
 
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
+      const lower = e.key.toLowerCase();
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') {
         e.preventDefault();
         nextSlide();
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         previousSlide();
-      } else if (e.key.toLowerCase() === 'b') {
+      } else if (lower === 'b') {
         e.preventDefault();
         toggleBlackout();
-      } else if (e.key.toLowerCase() === 'r') {
+      } else if (lower === 'r') {
         e.preventDefault();
         restoreOutput();
-      } else if (e.key.toLowerCase() === 'c') {
+      } else if (lower === 'c') {
         e.preventDefault();
         clearText();
-      } else if (e.key.toLowerCase() === 'e') {
+      } else if (lower === 't') {
+        e.preventDefault();
+        toggleTestPattern();
+      } else if (lower === 'e') {
         e.preventDefault();
         setMode(mode === 'live' ? 'edit' : 'live');
+      } else if (lower === 'o') {
+        e.preventDefault();
+        openSettings('outputs');
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [nextSlide, previousSlide, toggleBlackout, restoreOutput, clearText, mode, setMode]);
+  }, [
+    nextSlide,
+    previousSlide,
+    toggleBlackout,
+    toggleTestPattern,
+    restoreOutput,
+    clearText,
+    mode,
+    setMode,
+    openSettings,
+  ]);
 
   if (!isHydrated) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#101216] text-xs font-medium text-[#9CA3AF]">
+      <div className="wf-safe-shell flex h-screen w-screen items-center justify-center bg-[#101216] text-xs font-medium text-[#9CA3AF]">
         Loading WorshipFlow offline workspace…
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#101216] text-[#F5F5F5]">
+    <div className="wf-safe-shell flex h-screen w-screen flex-col overflow-hidden bg-[#101216] text-[#F5F5F5]">
       <TopToolbar />
 
       {/* Main Production Console Area (Left Sidebar | Center Slide Grid | Right Output Deck) */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Navigation Rail + Library Drawer */}
         <aside
           aria-label="Library and playlists sidebar"
           style={{ width: `${leftSidebarWidth}px` }}
           className="flex shrink-0 overflow-hidden border-r border-[#303640] bg-[#1C2027]"
         >
-          {/* Compact Vertical Icon Rail */}
+          {/* Compact Vertical Icon Rail (44px Apple HIG touch targets) */}
           <nav
             aria-label="Library sections"
-            className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-[#303640] bg-[#14171D] py-2"
+            className="flex w-13 shrink-0 flex-col items-center gap-1 border-r border-[#303640] bg-[#14171D] py-2"
           >
             {LEFT_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -141,7 +159,7 @@ export const WorkspaceShell: React.FC = () => {
                   title={item.label}
                   aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex h-11 w-10 flex-col items-center justify-center gap-0.5 rounded-xs text-[9px] font-medium transition-colors ${
+                  className={`flex h-11 w-11 flex-col items-center justify-center gap-0.5 rounded-xs text-[9px] font-medium transition-colors ${
                     active
                       ? 'bg-[#3B82F6]/20 text-[#3B82F6] ring-1 ring-[#3B82F6]/60'
                       : 'text-[#9CA3AF] hover:bg-[#1C2027] hover:text-[#F5F5F5]'
@@ -154,7 +172,6 @@ export const WorkspaceShell: React.FC = () => {
             })}
           </nav>
 
-          {/* Active Sidebar Module */}
           <div className="min-w-0 flex-1 overflow-hidden">
             {leftTab === 'playlists' && <PlaylistPanel />}
             {leftTab === 'songs' && <SongLibraryPanel />}
@@ -202,7 +219,6 @@ export const WorkspaceShell: React.FC = () => {
           onResizeEnd={() => void persistLayoutSettings()}
         />
 
-        {/* Right Sidebar: Live Output Monitor, Next Slide Preview & Broadcast Controls */}
         <div
           style={{ width: `${rightSidebarWidth}px` }}
           className="shrink-0 overflow-hidden border-l border-[#303640]"

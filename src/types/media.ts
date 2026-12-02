@@ -12,14 +12,19 @@ export interface MediaAsset {
   mimeType?: string;
   blob?: Blob;
   lanUrl?: string;
+  /** Durable relative path in Capacitor Directory.Data (e.g., worshipflow-media/asset.jpg) */
+  nativeFilePath?: string;
+  /** External-display WKWebView scheme path (e.g., /__wf_media__/asset.jpg) */
+  nativeExternalPath?: string;
   sizeBytes?: number;
   isBuiltin: boolean;
+  missing?: boolean;
   createdAt: number;
 }
 
 /**
- * Serializable background reference safe for Socket.IO and BroadcastChannel transport.
- * Binary Blob payloads stay in local IndexedDB or are served through the LAN media relay.
+ * Serializable background reference safe for Socket.IO, BroadcastChannel,
+ * and native Swift WKWebView JSON transport.
  */
 export interface MediaBackgroundRef {
   assetId: string;
@@ -28,5 +33,7 @@ export interface MediaBackgroundRef {
   color?: string;
   builtinKey?: string;
   lanUrl?: string;
+  nativeFilePath?: string;
+  nativeExternalPath?: string;
   mimeType?: string;
 }

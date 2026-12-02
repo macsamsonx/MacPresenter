@@ -16,6 +16,7 @@ import {
   deleteMediaAssetById,
   deletePlaylistById,
   deleteSongById,
+  importWorkspaceBackupJson,
   loadWorkspaceData,
   resetDatabaseToSample,
   saveAppSettings,
@@ -40,10 +41,11 @@ import {
 } from '@/modules/media/mediaImporter';
 import { DEFAULT_BACKGROUND_REF, mediaAssetToBackgroundRef } from '@/modules/media/builtinAssets';
 import { uploadMediaToLanRelay } from '@/sync/socketClient';
+import { mediaStorageAdapter, storageAdapter } from '@/native';
 
 export type WorkspaceMode = 'live' | 'edit';
 export type LeftSidebarTab = 'playlists' | 'songs' | 'bible' | 'media' | 'templates';
-export type SettingsTab = 'sync' | 'outputs' | 'native' | 'shortcuts';
+export type SettingsTab = 'outputs' | 'sync' | 'native' | 'shortcuts';
 
 interface WorkspaceStoreState {
   isHydrated: boolean;
@@ -55,14 +57,12 @@ interface WorkspaceStoreState {
   settingsTab: SettingsTab;
   toastMessage: string | null;
 
-  // Resizable panel layout state (persisted locally)
   leftSidebarWidth: number;
   rightSidebarWidth: number;
   bottomPanelHeight: number;
   bottomPanelCollapsed: boolean;
   slideGridScale: number;
 
-  // Domain collections
   playlists: ServicePlaylist[];
   presentations: Record<string, Presentation>;
   songs: SongRecord[];
@@ -70,18 +70,16 @@ interface WorkspaceStoreState {
   mediaAssets: MediaAsset[];
   templates: PresentationTemplate[];
 
-  // Active selection
   activePlaylistId: string | null;
   activeServiceItemId: string | null;
   selectedSlideId: string | null;
 
-  // Lifecycle
   hydrate: () => Promise<void>;
   resetToSampleService: () => Promise<void>;
+  importServiceBackup: (rawJson: string) => Promise<{ ok: boolean; message: string }>;
   showToast: (message: string) => void;
   clearToast: () => void;
 
-  // UI & layout controls
   setMode: (mode: WorkspaceMode) => void;
   setLeftTab: (tab: LeftSidebarTab) => void;
   setMediaFilter: (filter: MediaFilterCategory) => void;
@@ -94,7 +92,6 @@ interface WorkspaceStoreState {
   setSlideGridScale: (scale: number) => void;
   persistLayoutSettings: () => Promise<void>;
 
-  // Service playlists
   selectPlaylist: (playlistId: string) => Promise<void>;
   createPlaylist: (name: string) => Promise<void>;
   renamePlaylist: (playlistId: string, name: string) => Promise<void>;
@@ -104,7 +101,6 @@ interface WorkspaceStoreState {
   reorderServiceItems: (fromIndex: number, toIndex: number) => Promise<void>;
   removeServiceItem: (itemId: string) => Promise<void>;
 
-  // Slide operations
   selectSlide: (slideId: string | null) => void;
   triggerSlideLive: (slideId: string) => void;
   addSlide: (partial?: Partial<Slide>) => Promise<void>;
@@ -113,7 +109,6 @@ interface WorkspaceStoreState {
   reorderSlides: (fromIndex: number, toIndex: number) => Promise<void>;
   updateSlide: (slideId: string, patch: Partial<Slide>) => Promise<void>;
 
-  // Libraries & templates
   saveSongRecord: (song: SongRecord) => Promise<void>;
   deleteSongRecord: (songId: string) => Promise<void>;
   addSongToActiveService: (songId: string) => Promise<void>;
@@ -121,9 +116,9 @@ interface WorkspaceStoreState {
   applyTemplateToActivePresentation: (templateId: string) => Promise<void>;
   createServiceItemFromTemplate: (templateId: string) => Promise<void>;
 
-  // Media management
   importMediaFiles: (files: FileList | File[]) => Promise<void>;
   deleteMediaAsset: (assetId: string) => Promise<void>;
+  markMediaAssetMissing: (assetId: string) => void;
   applyMediaAssetToOutput: (assetId: string) => void;
   applyMediaAssetToSelectedSlide: (assetId: string | null) => Promise<void>;
   resolveBackgroundUrl: (ref: MediaBackgroundRef) => string | undefined;
@@ -135,7 +130,8 @@ function getActivePresentationFromState(state: {
   activePlaylistId: string | null;
   activeServiceItemId: string | null;
 }): { playlist: ServicePlaylist | null; item: ServiceItem | null; presentation: Presentation | null } {
-  const playlist = state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0] ?? null;
+  const playlist =
+    state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0] ?? null;
   if (!playlist) return { playlist: null, item: null, presentation: null };
   const item =
     playlist.items.find((i) => i.id === state.activeServiceItemId) ?? playlist.items[0] ?? null;
@@ -153,7 +149,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   leftTab: 'playlists',
   mediaFilter: 'all',
   settingsOpen: false,
-  settingsTab: 'sync',
+  settingsTab: 'outputs',
   toastMessage: null,
 
   leftSidebarWidth: 272,
@@ -178,7 +174,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     set({ toastMessage: message });
     toastTimer = setTimeout(() => {
       set({ toastMessage: null });
-    }, 3200);
+    }, 3600);
   },
 
   clearToast: () => set({ toastMessage: null }),
@@ -187,9 +183,16 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     set({ isLoading: true });
     const data = await loadWorkspaceData();
 
-    // Pre-create ObjectURLs for user-imported Blobs and re-warm LAN media relay if connected
+    // Verify local media availability (native Directory.Data files or Dexie Blobs) gracefully
+    const verifiedMedia: MediaAsset[] = [];
     for (const asset of data.mediaAssets) {
-      if (!asset.isBuiltin && asset.blob) {
+      if (asset.isBuiltin) {
+        verifiedMedia.push(asset);
+        continue;
+      }
+
+      const exists = await mediaStorageAdapter.verifyMediaExists(asset);
+      if (exists && asset.blob) {
         getOrCreateAssetObjectUrl(asset);
         if (asset.mimeType) {
           void uploadMediaToLanRelay(asset.id, asset.blob, asset.mimeType).then((lanUrl) => {
@@ -203,15 +206,20 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
           });
         }
       }
+      verifiedMedia.push({ ...asset, missing: !exists });
     }
 
     const activePlaylist =
-      data.playlists.find((p) => p.id === data.settings.activePlaylistId) ?? data.playlists[0] ?? null;
+      data.playlists.find((p) => p.id === data.settings.activePlaylistId) ??
+      data.playlists[0] ??
+      null;
     const activeItem =
       activePlaylist?.items.find((i) => i.id === data.settings.activeServiceItemId) ??
       activePlaylist?.items[0] ??
       null;
-    const activePresentation = activeItem ? data.presentations[activeItem.presentationId] ?? null : null;
+    const activePresentation = activeItem
+      ? data.presentations[activeItem.presentationId] ?? null
+      : null;
     const initialSlideId = activePresentation?.slides[0]?.id ?? null;
 
     set({
@@ -221,7 +229,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       presentations: data.presentations,
       songs: data.songs,
       biblePassages: data.biblePassages,
-      mediaAssets: data.mediaAssets,
+      mediaAssets: verifiedMedia,
       templates: data.templates,
       activePlaylistId: activePlaylist?.id ?? null,
       activeServiceItemId: activeItem?.id ?? null,
@@ -243,12 +251,15 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   resetToSampleService: async () => {
     const data = await resetDatabaseToSample();
+    storageAdapter.clearRecoverySnapshot();
     const activePlaylist = data.playlists[0] ?? null;
     const activeItem =
       activePlaylist?.items.find((i) => i.id === data.settings.activeServiceItemId) ??
       activePlaylist?.items[0] ??
       null;
-    const activePresentation = activeItem ? data.presentations[activeItem.presentationId] ?? null : null;
+    const activePresentation = activeItem
+      ? data.presentations[activeItem.presentationId] ?? null
+      : null;
 
     set({
       playlists: data.playlists,
@@ -270,10 +281,27 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     get().showToast('Restored default Sunday Morning Service sample.');
   },
 
+  importServiceBackup: async (rawJson) => {
+    try {
+      const result = await importWorkspaceBackupJson(rawJson);
+      await get().hydrate();
+      const message = `Restored ${result.playlistsRestored} playlist(s) and ${result.presentationsRestored} presentation(s).`;
+      get().showToast(message);
+      return { ok: true, message };
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? `Backup import failed (existing data untouched): ${err.message}`
+          : 'Backup import failed (existing data untouched).';
+      get().showToast(message);
+      return { ok: false, message };
+    }
+  },
+
   setMode: (mode) => set({ mode }),
   setLeftTab: (leftTab) => set({ leftTab }),
   setMediaFilter: (mediaFilter) => set({ mediaFilter }),
-  openSettings: (tab = 'sync') => set({ settingsOpen: true, settingsTab: tab }),
+  openSettings: (tab = 'outputs') => set({ settingsOpen: true, settingsTab: tab }),
   closeSettings: () => set({ settingsOpen: false }),
 
   setLeftSidebarWidth: (width) => set({ leftSidebarWidth: Math.max(210, Math.min(420, width)) }),
@@ -389,10 +417,10 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const existing = get().playlists.find((p) => p.id === playlistId);
     if (!existing) return;
     const updated: ServicePlaylist = { ...existing, name: trimmed, updatedAt: Date.now() };
-    await savePlaylist(updated);
     set((state) => ({
       playlists: state.playlists.map((p) => (p.id === playlistId ? updated : p)),
     }));
+    await savePlaylist(updated);
   },
 
   deletePlaylist: async (playlistId) => {
@@ -460,13 +488,9 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         createSlide({
           label: 'Slide 1',
           sectionType:
-            category === 'worship'
-              ? 'verse'
-              : category === 'custom'
-                ? 'intro'
-                : category,
+            category === 'worship' ? 'verse' : category === 'custom' ? 'intro' : category,
           title: cleanTitle.toUpperCase(),
-          body: 'Double-click or switch to Edit Mode to customize this slide.',
+          body: 'Switch to Edit Mode to customize this slide.',
         }),
       ],
     };
@@ -519,11 +543,15 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const [moved] = items.splice(fromIndex, 1);
     items.splice(toIndex, 0, moved);
     const reindexed = items.map((item, idx) => ({ ...item, order: idx }));
-    const updatedPlaylist: ServicePlaylist = { ...playlist, items: reindexed, updatedAt: Date.now() };
-    await savePlaylist(updatedPlaylist);
+    const updatedPlaylist: ServicePlaylist = {
+      ...playlist,
+      items: reindexed,
+      updatedAt: Date.now(),
+    };
     set((state) => ({
       playlists: state.playlists.map((p) => (p.id === playlist.id ? updatedPlaylist : p)),
     }));
+    await savePlaylist(updatedPlaylist);
   },
 
   removeServiceItem: async (itemId) => {
@@ -532,12 +560,20 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const remaining = playlist.items
       .filter((i) => i.id !== itemId)
       .map((item, idx) => ({ ...item, order: idx }));
-    const updatedPlaylist: ServicePlaylist = { ...playlist, items: remaining, updatedAt: Date.now() };
+    const updatedPlaylist: ServicePlaylist = {
+      ...playlist,
+      items: remaining,
+      updatedAt: Date.now(),
+    };
     await savePlaylist(updatedPlaylist);
 
     const nextSelectedItem =
-      get().activeServiceItemId === itemId ? remaining[0] ?? null : remaining.find((i) => i.id === get().activeServiceItemId) ?? remaining[0] ?? null;
-    const nextPres = nextSelectedItem ? get().presentations[nextSelectedItem.presentationId] ?? null : null;
+      get().activeServiceItemId === itemId
+        ? remaining[0] ?? null
+        : remaining.find((i) => i.id === get().activeServiceItemId) ?? remaining[0] ?? null;
+    const nextPres = nextSelectedItem
+      ? get().presentations[nextSelectedItem.presentationId] ?? null
+      : null;
 
     set((state) => ({
       playlists: state.playlists.map((p) => (p.id === playlist.id ? updatedPlaylist : p)),
@@ -591,12 +627,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       updatedAt: Date.now(),
     };
 
-    await savePresentation(updated);
     set((state) => ({
       presentations: { ...state.presentations, [updated.id]: updated },
       selectedSlideId: newSlide.id,
     }));
     presentationEngine.syncPresentationUpdate(updated);
+    await savePresentation(updated);
   },
 
   duplicateSlide: async (slideId) => {
@@ -606,12 +642,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     if (!duplicatedSlide) return;
 
     const updated: Presentation = { ...presentation, slides, updatedAt: Date.now() };
-    await savePresentation(updated);
     set((state) => ({
       presentations: { ...state.presentations, [updated.id]: updated },
       selectedSlideId: duplicatedSlide.id,
     }));
     presentationEngine.syncPresentationUpdate(updated);
+    await savePresentation(updated);
   },
 
   deleteSlide: async (slideId) => {
@@ -625,7 +661,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     const oldIndex = presentation.slides.findIndex((s) => s.id === slideId);
     const slides = deleteSlideInList(presentation.slides, slideId);
     const updated: Presentation = { ...presentation, slides, updatedAt: Date.now() };
-    await savePresentation(updated);
 
     const nextSelected = slides[Math.max(0, oldIndex - 1)]?.id ?? slides[0]?.id ?? null;
     set((state) => ({
@@ -633,6 +668,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       selectedSlideId: state.selectedSlideId === slideId ? nextSelected : state.selectedSlideId,
     }));
     presentationEngine.syncPresentationUpdate(updated);
+    await savePresentation(updated);
   },
 
   reorderSlides: async (fromIndex, toIndex) => {
@@ -642,11 +678,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     if (slides === presentation.slides) return;
 
     const updated: Presentation = { ...presentation, slides, updatedAt: Date.now() };
-    await savePresentation(updated);
     set((state) => ({
       presentations: { ...state.presentations, [updated.id]: updated },
     }));
     presentationEngine.syncPresentationUpdate(updated);
+    await savePresentation(updated);
   },
 
   updateSlide: async (slideId, patch) => {
@@ -664,7 +700,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     );
 
     const updated: Presentation = { ...presentation, slides, updatedAt: Date.now() };
-    // Apply synchronously first so rapid typing in controlled inputs never drops keystrokes
     set((state) => ({
       presentations: { ...state.presentations, [updated.id]: updated },
     }));
@@ -813,7 +848,12 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       slides: [
         createSlide({
           label: 'Slide 1',
-          sectionType: template.category === 'worship' ? 'verse' : template.category === 'custom' ? 'intro' : template.category,
+          sectionType:
+            template.category === 'worship'
+              ? 'verse'
+              : template.category === 'custom'
+                ? 'intro'
+                : template.category,
           title: template.name.toUpperCase(),
           body: 'Customize this templated slide in Edit Mode.',
           style: { ...template.style },
@@ -877,6 +917,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   deleteMediaAsset: async (assetId) => {
     const target = get().mediaAssets.find((m) => m.id === assetId);
     if (!target || target.isBuiltin) return;
+    await mediaStorageAdapter.deleteMediaFile(target);
     await deleteMediaAssetById(assetId);
     revokeAssetObjectUrl(assetId);
     set((state) => ({
@@ -885,9 +926,22 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     get().showToast(`Removed "${target.name}".`);
   },
 
+  markMediaAssetMissing: (assetId) => {
+    set((state) => ({
+      mediaAssets: state.mediaAssets.map((m) =>
+        m.id === assetId ? { ...m, missing: true } : m,
+      ),
+    }));
+    get().showToast('Media file unavailable locally — switched safely to dark background fallback.');
+  },
+
   applyMediaAssetToOutput: (assetId) => {
     const asset = get().mediaAssets.find((m) => m.id === assetId);
     if (!asset) return;
+    if (asset.missing) {
+      get().showToast(`"${asset.name}" is missing from local storage. Re-import to restore.`);
+      return;
+    }
     const ref = mediaAssetToBackgroundRef(asset);
     presentationEngine.applyBackground(ref);
   },
@@ -900,13 +954,13 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       return;
     }
     const asset = get().mediaAssets.find((m) => m.id === assetId);
-    if (!asset) return;
+    if (!asset || asset.missing) return;
     await get().updateSlide(slideId, { backgroundOverride: mediaAssetToBackgroundRef(asset) });
   },
 
   resolveBackgroundUrl: (ref) => {
     const asset = get().mediaAssets.find((m) => m.id === ref.assetId);
-    if (asset && !asset.isBuiltin && asset.blob) {
+    if (asset && !asset.isBuiltin) {
       return getOrCreateAssetObjectUrl(asset);
     }
     return ref.lanUrl;

@@ -5,6 +5,8 @@ export interface OutputLayers {
   textVisible: boolean;
   backgroundVisible: boolean;
   blackout: boolean;
+  testPattern?: boolean;
+  outputEnabled?: boolean;
 }
 
 export interface OutputState {
@@ -34,7 +36,33 @@ export type OutputConnectionStatus =
   | 'connecting'
   | 'disconnected'
   | 'auth-required'
-  | 'unavailable';
+  | 'unavailable'
+  | 'error';
+
+export type ExternalDisplayTransport =
+  | 'hdmi'
+  | 'airplay-extended'
+  | 'airplay-mirroring'
+  | 'wireless-browser'
+  | 'local-broadcast'
+  | 'external'
+  | 'unsupported';
+
+export interface ConnectedDisplayDescriptor {
+  screenId: string;
+  name: string;
+  width: number;
+  height: number;
+  scale?: number;
+  refreshRate?: number;
+  transport: ExternalDisplayTransport;
+  /** True only for independent extended screens (HDMI / AirPlay Extended / Browser /output), NEVER mirroring */
+  isIndependent: boolean;
+  isMirrored: boolean;
+  isActiveOutput: boolean;
+  status: OutputConnectionStatus;
+  detail?: string;
+}
 
 export interface OutputAdapterInfo {
   id: string;
@@ -46,6 +74,7 @@ export interface OutputAdapterInfo {
   reservedPhase?: string;
   connectedClients?: number;
   detail?: string;
+  displays?: ConnectedDisplayDescriptor[];
 }
 
 export interface OutputAdapter {

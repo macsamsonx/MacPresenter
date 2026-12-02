@@ -1,8 +1,8 @@
-# WorshipFlow — Phase 1
+# WorshipFlow — Phase 2A (Native iPadOS Integration)
 
-**WorshipFlow** is an offline-first, broadcast-grade church presentation application inspired by ProPresenter and professional production workspaces, optimized for landscape iPadOS.
+**WorshipFlow** is an offline-first, broadcast-grade church presentation application inspired by ProPresenter and professional production workspaces, architected as a standalone installable iPadOS 16.0+ application with browser/LAN development support.
 
-> **Phase 1 Scope**: Complete web/controller workspace, UI-independent presentation engine, unified 16:9 slide renderer, Dexie.js offline storage, local LAN Socket.IO wireless synchronization with authorized device pairing, and a Capacitor + Swift/UIKit native iPadOS architecture scaffold ready for future macOS/Xcode packaging.
+> **Current Status (Phase 2A)**: Complete web/controller workspace, UI-independent presentation engine, unified 1920×1080 16:9 renderer, offline Dexie.js + native Capacitor Filesystem storage, Output Management panel with 16:9 Test Pattern, validated JSON Backup/Restore, Socket.IO LAN wireless synchronization, and a complete Capacitor 9 Swift Package Manager Xcode project (`ios/`) implementing native HDMI/AirPlay external-display output and screen wake lock. Native Xcode compilation and physical iPad HDMI testing require macOS/Xcode (see [docs/IOS_BUILD_AND_TESTFLIGHT.md](docs/IOS_BUILD_AND_TESTFLIGHT.md)).
 
 ---
 

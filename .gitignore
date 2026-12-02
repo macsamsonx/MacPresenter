@@ -6,8 +6,7 @@ dist/
 dist-ssr/
 *.local
 
-# Native builds (generated on macOS/Xcode at project root)
-/ios/
+# Native Android builds (unused in iPadOS phase; iOS Xcode project tracked with ios/.gitignore)
 /android/
 
 # Local sync runtime state

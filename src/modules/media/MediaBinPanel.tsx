@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { MediaAsset, MediaFilterCategory } from '@/types';
 import { useEngineStore, useWorkspaceStore } from '@/store';
+import { ACCEPTED_MEDIA_MIME_TYPES } from '@/native/nativeFileBridge';
 import { BUILTIN_BACKDROPS } from './builtinAssets';
 import { getOrCreateAssetObjectUrl } from './mediaImporter';
 
@@ -125,7 +126,7 @@ export const MediaBinPanel: React.FC<MediaBinPanelProps> = ({ variant }) => {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/svg+xml,video/mp4,video/webm"
+        accept={ACCEPTED_MEDIA_MIME_TYPES}
         multiple
         onChange={(e) => void handleFileChange(e)}
         className="hidden"
@@ -235,11 +236,15 @@ export const MediaBinPanel: React.FC<MediaBinPanelProps> = ({ variant }) => {
                   className="relative aspect-video w-full overflow-hidden text-left"
                 >
                   <MediaTilePreview asset={asset} />
-                  {isActiveBg && (
+                  {asset.missing ? (
+                    <span className="absolute top-1 left-1 rounded-xs bg-[#EF4444] px-1 py-0.5 text-[9px] font-bold tracking-wider text-white uppercase">
+                      MISSING
+                    </span>
+                  ) : isActiveBg ? (
                     <span className="absolute top-1 left-1 rounded-xs bg-[#22C55E] px-1 py-0.5 text-[9px] font-bold tracking-wider text-black uppercase">
                       LIVE BG
                     </span>
-                  )}
+                  ) : null}
                 </button>
 
                 <div className="flex items-center justify-between gap-1 px-1.5 py-1">

@@ -23,8 +23,9 @@ export interface WirelessAdapterCallbacks {
 }
 
 /**
- * Local Wi-Fi Socket.IO output adapter for authorized controller devices.
- * Streams live slide, background, blackout, and clear states to all /output receivers on LAN.
+ * Local Wi-Fi Socket.IO output adapter for browser-based wireless receivers (`/output`).
+ * In standalone native iPadOS builds without a configured companion LAN server, this adapter
+ * stays cleanly idle with zero network polling so native offline HDMI presentation has zero overhead.
  */
 export class WirelessSocketAdapter implements OutputAdapter {
   public readonly id = 'adapter-wireless-browser';
@@ -38,7 +39,7 @@ export class WirelessSocketAdapter implements OutputAdapter {
     id: this.id,
     kind: this.kind,
     name: 'Wireless Browser Receiver (/output)',
-    description: 'Real-time local LAN Socket.IO sync to audience browsers and companion displays.',
+    description: 'Real-time local LAN Socket.IO sync to browser audience screens.',
     status: 'disconnected',
     available: true,
     connectedClients: 0,
@@ -54,17 +55,26 @@ export class WirelessSocketAdapter implements OutputAdapter {
 
   public async connect(): Promise<void> {
     this.disconnect();
-    this.updateInfo({ status: 'connecting', detail: 'Connecting to local sync server…' });
+    const origin = getSyncServerOrigin();
+    if (!origin) {
+      this.updateInfo({
+        status: 'disconnected',
+        detail:
+          'Standalone offline mode · Configure a companion LAN sync server URL in Output Settings to stream to wireless browser receivers.',
+      });
+      return;
+    }
+
+    this.updateInfo({ status: 'connecting', detail: `Connecting to ${origin}…` });
 
     let token = getStoredControllerToken();
 
-    // Auto-authorize the host controller on localhost; remote LAN controllers must pair with PIN.
     if (!token && isBrowserLocalhost()) {
       try {
         const paired = await bootstrapLocalHostController();
         token = paired.deviceToken;
       } catch {
-        // Sync server might be offline in pure offline mode; proceed to socket reconnect loop
+        // Sync server might be offline in pure offline mode
       }
     }
 
@@ -77,17 +87,19 @@ export class WirelessSocketAdapter implements OutputAdapter {
       return;
     }
 
-    this.openSocket(token ?? '');
+    this.openSocket(origin, token ?? '');
   }
 
   public reconnectWithToken(token: string): void {
+    const origin = getSyncServerOrigin();
+    if (!origin) return;
     this.disconnect();
     this.updateInfo({ status: 'connecting', detail: 'Authenticating paired controller…' });
-    this.openSocket(token);
+    this.openSocket(origin, token);
   }
 
-  private openSocket(token: string): void {
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(getSyncServerOrigin(), {
+  private openSocket(origin: string, token: string): void {
+    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(origin, {
       transports: ['websocket', 'polling'],
       autoConnect: true,
       reconnection: true,
@@ -106,10 +118,9 @@ export class WirelessSocketAdapter implements OutputAdapter {
     socket.on('connect', () => {
       this.updateInfo({
         status: 'connected',
-        detail: 'Authorized LAN controller synced.',
+        detail: `Connected to LAN sync server (${origin}).`,
       });
       socket.emit('presence:request');
-      // Immediately push local authoritative state if we already have an active slide
       if (this.latestState && this.latestState.revision > 0) {
         socket.emit('output:push', this.latestState);
       }
@@ -127,14 +138,13 @@ export class WirelessSocketAdapter implements OutputAdapter {
     socket.on('connect_error', async (err) => {
       if (err.message === 'AUTH_REQUIRED' || err.message === 'INVALID_TOKEN') {
         setStoredControllerToken(null);
-        // On localhost, silently re-bootstrap a fresh token (e.g. if server restarted with clean state)
         if (isBrowserLocalhost()) {
           try {
             const fresh = await bootstrapLocalHostController();
             this.reconnectWithToken(fresh.deviceToken);
             return;
           } catch {
-            // fall through to auth-required
+            // fall through
           }
         }
         socket.disconnect();
@@ -148,7 +158,7 @@ export class WirelessSocketAdapter implements OutputAdapter {
 
       this.updateInfo({
         status: 'disconnected',
-        detail: 'Local sync server offline · Presenting in standalone offline mode.',
+        detail: 'Local sync server unreachable · Presenting offline locally.',
       });
     });
 

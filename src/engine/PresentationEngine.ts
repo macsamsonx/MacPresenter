@@ -26,6 +26,8 @@ export function createInitialOutputState(initialBackground?: MediaBackgroundRef 
       textVisible: true,
       backgroundVisible: true,
       blackout: false,
+      testPattern: false,
+      outputEnabled: true,
     },
   };
 }
@@ -33,7 +35,8 @@ export function createInitialOutputState(initialBackground?: MediaBackgroundRef 
 /**
  * UI-independent Presentation Engine.
  * Manages active deck state, live/next slide transitions, independent text & background layers,
- * blackout/restore overrides, and emits immutable OutputState snapshots to all output adapters and UI stores.
+ * blackout/restore overrides, broadcast test pattern, output enable/disable, and emits immutable
+ * OutputState snapshots to all output adapters and UI stores.
  */
 export class PresentationEngine {
   private state: OutputState;
@@ -78,13 +81,11 @@ export class PresentationEngine {
       return;
     }
 
-    // If this presentation is currently the live presentation, keep indices & next slide synced.
     if (this.state.presentationId === presentation.id && this.state.liveSlide) {
       this.syncPresentationUpdate(presentation);
       return;
     }
 
-    // If nothing is live yet, cue the first slide into Next Slide Preview so the operator sees what's coming.
     if (!this.state.liveSlide && presentation.slides.length > 0) {
       this.commit({
         ...this.state,
@@ -116,7 +117,6 @@ export class PresentationEngine {
     const slide = presentation.slides[slideIndex];
     const nextSlide = presentation.slides[slideIndex + 1] ?? null;
 
-    // Background precedence: per-slide override > operator global background > presentation default
     const resolvedBackground =
       slide.backgroundOverride ?? this.globalBackground ?? presentation.defaultBackground ?? null;
 
@@ -134,6 +134,7 @@ export class PresentationEngine {
       layers: {
         ...this.state.layers,
         textVisible: true,
+        testPattern: false,
         backgroundVisible:
           resolvedBackground !== null ? true : this.state.layers.backgroundVisible,
       },
@@ -142,10 +143,6 @@ export class PresentationEngine {
     return true;
   }
 
-  /**
-   * Advances live output to the next slide in the active presentation.
-   * If no slide in the active presentation is live yet, sends slide 0 live.
-   */
   public nextSlide(): boolean {
     const presentation = this.deck.presentation;
     if (!presentation || presentation.slides.length === 0) {
@@ -169,9 +166,6 @@ export class PresentationEngine {
     return this.goLiveSlide(presentation.slides[nextIndex].id);
   }
 
-  /**
-   * Moves live output back to the previous slide in the active presentation.
-   */
   public previousSlide(): boolean {
     const presentation = this.deck.presentation;
     if (!presentation || presentation.slides.length === 0) {
@@ -190,9 +184,6 @@ export class PresentationEngine {
     return this.goLiveSlide(presentation.slides[currentIndex - 1].id);
   }
 
-  /**
-   * Applies a media background (solid color, bundled backdrop, image, or video) independently of text.
-   */
   public applyBackground(background: MediaBackgroundRef | null): void {
     this.globalBackground = background;
     this.commit({
@@ -253,9 +244,37 @@ export class PresentationEngine {
     this.setBlackout(!this.state.layers.blackout);
   }
 
-  /**
-   * Restores output from blackout and re-enables both text and background layers.
-   */
+  public setTestPattern(enabled: boolean): void {
+    if (Boolean(this.state.layers.testPattern) === enabled) {
+      return;
+    }
+    this.commit({
+      ...this.state,
+      layers: {
+        ...this.state.layers,
+        testPattern: enabled,
+        outputEnabled: enabled ? true : this.state.layers.outputEnabled,
+      },
+    });
+  }
+
+  public toggleTestPattern(): void {
+    this.setTestPattern(!this.state.layers.testPattern);
+  }
+
+  public setOutputEnabled(enabled: boolean): void {
+    if ((this.state.layers.outputEnabled !== false) === enabled) {
+      return;
+    }
+    this.commit({
+      ...this.state,
+      layers: {
+        ...this.state.layers,
+        outputEnabled: enabled,
+      },
+    });
+  }
+
   public restoreOutput(): void {
     const fallbackBackground =
       this.state.background ??
@@ -270,13 +289,12 @@ export class PresentationEngine {
         textVisible: true,
         backgroundVisible: fallbackBackground !== null,
         blackout: false,
+        testPattern: false,
+        outputEnabled: true,
       },
     });
   }
 
-  /**
-   * Synchronizes edits, additions, deletions, or reordering of a presentation into live/next previews.
-   */
   public syncPresentationUpdate(updatedPresentation: Presentation): void {
     if (this.deck.presentation?.id === updatedPresentation.id) {
       this.deck = {
@@ -309,7 +327,6 @@ export class PresentationEngine {
 
     const newIndex = updatedPresentation.slides.findIndex((s) => s.id === liveId);
     if (newIndex === -1) {
-      // Live slide was deleted; keep background intact, clear live text reference cleanly.
       this.commit({
         ...this.state,
         presentationTitle: updatedPresentation.title,
@@ -337,15 +354,43 @@ export class PresentationEngine {
     });
   }
 
-  /**
-   * Adopts authoritative state received from the sync server (e.g., when a second controller joins).
-   */
   public hydrateRemoteState(remoteState: OutputState): void {
     if (remoteState.revision <= this.state.revision && this.state.liveSlide !== null) {
       return;
     }
     this.globalBackground = remoteState.background;
-    this.state = { ...remoteState };
+    this.state = {
+      ...remoteState,
+      layers: {
+        textVisible: remoteState.layers.textVisible,
+        backgroundVisible: remoteState.layers.backgroundVisible,
+        blackout: remoteState.layers.blackout,
+        testPattern: Boolean(remoteState.layers.testPattern),
+        outputEnabled: remoteState.layers.outputEnabled !== false,
+      },
+    };
+    for (const listener of this.listeners) {
+      listener(this.state);
+    }
+  }
+
+  /**
+   * Restores a locally saved recovery snapshot after app backgrounding or unexpected restart.
+   */
+  public restoreRecoverySnapshot(snapshot: OutputState): void {
+    this.globalBackground = snapshot.background;
+    this.state = {
+      ...snapshot,
+      revision: Math.max(this.state.revision + 1, snapshot.revision + 1),
+      updatedAt: Date.now(),
+      layers: {
+        textVisible: snapshot.layers.textVisible,
+        backgroundVisible: snapshot.layers.backgroundVisible,
+        blackout: snapshot.layers.blackout,
+        testPattern: false,
+        outputEnabled: snapshot.layers.outputEnabled !== false,
+      },
+    };
     for (const listener of this.listeners) {
       listener(this.state);
     }

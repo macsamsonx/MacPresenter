@@ -7,6 +7,10 @@ interface ResizeHandleProps {
   ariaLabel: string;
 }
 
+/**
+ * Pointer- and touch-friendly panel resizer optimized for iPad fingers and desktop trackpads.
+ * Renders a crisp 1px broadcast hairline with an expanded invisible touch hit zone.
+ */
 export const ResizeHandle: React.FC<ResizeHandleProps> = ({
   orientation,
   onDelta,
@@ -47,7 +51,7 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({
         aria-orientation="vertical"
         aria-label={ariaLabel}
         onPointerDown={handlePointerDown}
-        className="group relative z-20 w-[5px] shrink-0 cursor-col-resize bg-[#101216] transition-colors hover:bg-[#3B82F6]/60 active:bg-[#3B82F6]"
+        className="group relative z-20 w-[6px] shrink-0 cursor-col-resize touch-none bg-[#101216] transition-colors before:absolute before:inset-y-0 before:-right-2 before:-left-2 before:content-[''] hover:bg-[#3B82F6]/60 active:bg-[#3B82F6]"
       >
         <div className="mx-auto h-full w-px bg-[#303640] group-hover:bg-[#3B82F6]" />
       </div>
@@ -60,7 +64,7 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({
       aria-orientation="horizontal"
       aria-label={ariaLabel}
       onPointerDown={handlePointerDown}
-      className="group relative z-20 h-[5px] w-full shrink-0 cursor-row-resize bg-[#101216] transition-colors hover:bg-[#3B82F6]/60 active:bg-[#3B82F6]"
+      className="group relative z-20 h-[6px] w-full shrink-0 cursor-row-resize touch-none bg-[#101216] transition-colors before:absolute before:inset-x-0 before:-top-2 before:-bottom-2 before:content-[''] hover:bg-[#3B82F6]/60 active:bg-[#3B82F6]"
     >
       <div className="my-auto h-px w-full bg-[#303640] group-hover:bg-[#3B82F6]" />
     </div>

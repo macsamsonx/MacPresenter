@@ -146,5 +146,8 @@ export interface AppSettingsRecord {
   rightSidebarWidth: number;
   bottomPanelHeight: number;
   slideGridScale: number;
+  keepScreenAwake?: boolean;
+  customSyncServerUrl?: string | null;
+  preferredOutputScreenId?: string | null;
   updatedAt: number;
 }

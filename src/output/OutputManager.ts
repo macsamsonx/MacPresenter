@@ -5,7 +5,8 @@ export type OutputManagerListener = (adapters: OutputAdapterInfo[]) => void;
 
 /**
  * Coordinates all registered OutputAdapters (Wireless Browser Receiver, Local BroadcastChannel,
- * and future Native HDMI / AirPlay / Stage Display adapters) from a single engine subscription.
+ * Native iPadOS HDMI, Native AirPlay Extended Display, and future Stage Display) from a single
+ * UI-independent PresentationEngine subscription.
  */
 export class OutputManager {
   private adapters = new Map<string, OutputAdapter>();
@@ -21,6 +22,10 @@ export class OutputManager {
     });
     this.adapterUnsubscribers.set(adapter.id, unsub);
     this.notifyListeners();
+  }
+
+  public getAdapter<T extends OutputAdapter = OutputAdapter>(id: string): T | undefined {
+    return this.adapters.get(id) as T | undefined;
   }
 
   public attachEngine(engine: PresentationEngine): void {
@@ -46,6 +51,14 @@ export class OutputManager {
     await Promise.all(
       Array.from(this.adapters.values()).map((adapter) => Promise.resolve(adapter.disconnect())),
     );
+    this.notifyListeners();
+  }
+
+  public async reconnectAdapter(id: string): Promise<void> {
+    const adapter = this.adapters.get(id);
+    if (!adapter) return;
+    await Promise.resolve(adapter.disconnect());
+    await Promise.resolve(adapter.connect());
     this.notifyListeners();
   }
 
