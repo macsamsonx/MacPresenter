@@ -169,9 +169,22 @@ public final class ExternalDisplayManager: NSObject {
             return false
         }
 
-        let script = "window.__WORSHIPFLOW_NATIVE_STATE__ && window.__WORSHIPFLOW_NATIVE_STATE__(\(stateJson));"
-        webView.evaluateJavaScript(script) { [weak self] _, error in
-            if let error {
+        // Injection-safe delivery via callAsyncJavaScript handles arbitrary Unicode / quotes cleanly
+        let scriptBody = """
+        const parsed = JSON.parse(rawState);
+        if (typeof window.__WORSHIPFLOW_NATIVE_STATE__ === 'function') {
+            window.__WORSHIPFLOW_NATIVE_STATE__(parsed);
+            return true;
+        }
+        return false;
+        """
+        webView.callAsyncJavaScript(
+            scriptBody,
+            arguments: ["rawState": stateJson],
+            in: nil,
+            in: .page
+        ) { [weak self] result in
+            if case .failure(let error) = result {
                 Task { @MainActor in
                     self?.onBridgeError?("JS_EVAL_ERROR", error.localizedDescription)
                 }

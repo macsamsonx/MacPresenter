@@ -4,7 +4,7 @@ import Capacitor
 /// Capacitor 9 plugin exposing native iPadOS external display detection, independent HDMI/AirPlay
 /// output lifecycle control, and zero-network PresentationEngine state pushing to TypeScript.
 @objc(ExternalDisplayPlugin)
-public final class ExternalDisplayPlugin: CAPPlugin, CAPBridgedPlugin {
+public final class ExternalDisplayPlugin: CAPInstancePlugin, CAPBridgedPlugin {
     public let identifier = "ExternalDisplayPlugin"
     public let jsName = "ExternalDisplay"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -24,7 +24,8 @@ public final class ExternalDisplayPlugin: CAPPlugin, CAPBridgedPlugin {
                     data: [
                         "screens": screens,
                         "reason": reason
-                    ]
+                    ],
+                    retainUntilConsumed: true
                 )
             }
             ExternalDisplayManager.shared.onBridgeError = { [weak self] code, message in
@@ -33,7 +34,8 @@ public final class ExternalDisplayPlugin: CAPPlugin, CAPBridgedPlugin {
                     data: [
                         "code": code,
                         "message": message
-                    ]
+                    ],
+                    retainUntilConsumed: false
                 )
             }
         }

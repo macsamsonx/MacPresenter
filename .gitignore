@@ -13,6 +13,17 @@ dist-ssr/
 .worshipflow-devices.json
 .worshipflow-media/
 
+# Secrets, Apple signing certificates & local archives (never commit)
+.env
+.env.*
+*.p12
+*.cer
+*.mobileprovision
+*.p8
+*.ipa
+*.xcarchive
+AuthKey_*.p8
+
 # Logs & OS files
 logs/
 *.log

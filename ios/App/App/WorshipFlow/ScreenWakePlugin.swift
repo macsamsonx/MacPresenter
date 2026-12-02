@@ -5,7 +5,7 @@ import Capacitor
 /// Native screen wake-lock plugin preventing the iPad screen from dimming or auto-locking
 /// during live church presentations (`UIApplication.shared.isIdleTimerDisabled`).
 @objc(ScreenWakePlugin)
-public final class ScreenWakePlugin: CAPPlugin, CAPBridgedPlugin {
+public final class ScreenWakePlugin: CAPInstancePlugin, CAPBridgedPlugin {
     public let identifier = "ScreenWakePlugin"
     public let jsName = "ScreenWake"
     public let pluginMethods: [CAPPluginMethod] = [

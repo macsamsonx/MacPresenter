@@ -177,6 +177,8 @@ public final class WorshipFlowBundleSchemeHandler: NSObject, WKURLSchemeHandler 
         }
     }
 
+    private static let maxRangeChunkBytes = 2 * 1024 * 1024 // 2 MB cap per Range response
+
     private func parseRangeHeader(_ header: String, totalSize: Int) -> ClosedRange<Int>? {
         guard totalSize > 0, header.hasPrefix("bytes=") else { return nil }
         let spec = String(header.dropFirst("bytes=".count)).split(separator: ",").first ?? ""
@@ -184,9 +186,12 @@ public final class WorshipFlowBundleSchemeHandler: NSObject, WKURLSchemeHandler 
         guard parts.count == 2 else { return nil }
 
         let start = Int(parts[0]) ?? 0
-        let end = parts[1].isEmpty ? (totalSize - 1) : min(Int(parts[1]) ?? (totalSize - 1), totalSize - 1)
-        guard start >= 0, start <= end, end < totalSize else { return nil }
-        return start...end
+        let requestedEnd = parts[1].isEmpty
+            ? min(start + Self.maxRangeChunkBytes - 1, totalSize - 1)
+            : min(Int(parts[1]) ?? (totalSize - 1), totalSize - 1)
+        let clampedEnd = min(requestedEnd, start + Self.maxRangeChunkBytes - 1)
+        guard start >= 0, start <= clampedEnd, clampedEnd < totalSize else { return nil }
+        return start...clampedEnd
     }
 
     private func sendNotFound(_ task: WKURLSchemeTask, url: URL) {

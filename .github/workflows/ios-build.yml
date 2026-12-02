@@ -1,4 +1,4 @@
-name: iPadOS Native Build Check (macOS Simulator)
+name: iPadOS Native Build & Simulator Validation
 
 on:
   push:
@@ -7,50 +7,140 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ios-unsigned-simulator-build:
-    name: Web Checks + Capacitor Sync + Unsigned iPadOS Build
-    runs-on: macos-15
+    name: Web Checks + Capacitor 9 Sync + Xcode 27 Unsigned iPadOS Build
+    # Capacitor 9 officially requires Xcode 27.0+ and Node.js 24+.
+    # GitHub Actions `xcode-27` provides Apple Silicon macOS with Xcode 27 pre-installed.
+    runs-on: xcode-27
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 24 (Capacitor 9 requirement)
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
-      - name: Install dependencies
+      - name: Verify macOS, Xcode, Swift, and Node.js toolchain
+        run: |
+          mkdir -p ios/build/logs ios/build/artifacts
+          {
+            echo "=== Runner OS ==="
+            sw_vers
+            uname -m
+            echo "=== Available Xcode Installations ==="
+            ls -d /Applications/Xcode*.app || true
+            echo "=== Selected Xcode ==="
+            xcode-select -p
+            xcodebuild -version
+            swift --version
+            echo "=== Node & npm ==="
+            node -v
+            npm -v
+          } | tee ios/build/logs/toolchain.log
+
+      - name: Install dependencies from lockfile
         run: npm ci
 
       - name: TypeScript typecheck
         run: npm run typecheck
 
-      - name: ESLint
+      - name: ESLint check
         run: npm run lint
 
-      - name: Run Vitest test suite
+      - name: Run automated Vitest suite
         run: npm run test
 
-      - name: Build production web bundle
+      - name: Build production frontend assets
         run: npm run build
 
-      - name: Sync Capacitor iOS project
+      - name: Synchronize Capacitor iOS project
         run: npx cap sync ios
 
-      - name: Inspect Xcode toolchain
-        run: xcodebuild -version
-
-      - name: Compile unsigned iPadOS Simulator app
+      - name: Resolve Swift Package Manager dependencies
         run: |
+          set -o pipefail
+          xcodebuild \
+            -resolvePackageDependencies \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -clonedSourcePackagesDirPath ios/build/SourcePackages \
+            2>&1 | tee ios/build/logs/spm-resolve.log
+
+      - name: Compile unsigned iPadOS Simulator build
+        run: |
+          set -o pipefail
           xcodebuild \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build/DerivedData \
+            -clonedSourcePackagesDirPath ios/build/SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            build
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee ios/build/logs/xcodebuild-simulator.log
+
+      - name: Package unsigned simulator .app artifact
+        run: |
+          APP_PATH="ios/build/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" ios/build/artifacts/WorshipFlow-iPadSimulator-unsigned.zip
+          ls -lh ios/build/artifacts/WorshipFlow-iPadSimulator-unsigned.zip
+
+      - name: Headless iPad Simulator boot & launch smoke check
+        continue-on-error: true
+        run: |
+          APP_PATH="ios/build/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+          xcrun simctl list devices available > ios/build/logs/simulators.log
+          UDID=$(xcrun simctl list devices available -j | node -e "
+            const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+            for (const [runtime, devices] of Object.entries(data.devices || {})) {
+              if (!runtime.includes('iOS')) continue;
+              const ipad = devices.find(d => d.isAvailable && d.name.includes('iPad'));
+              if (ipad) { console.log(ipad.udid); process.exit(0); }
+            }
+          ")
+          if [ -z "$UDID" ]; then
+            echo "No iPad Simulator runtime pre-installed on runner; skipping headless launch check." | tee -a ios/build/logs/simulator-smoke.log
+            exit 0
+          fi
+          echo "Booting iPad Simulator UDID=$UDID" | tee ios/build/logs/simulator-smoke.log
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP_PATH"
+          LAUNCH_OUT=$(xcrun simctl launch "$UDID" app.worshipflow.ipad)
+          echo "Launched: $LAUNCH_OUT" | tee -a ios/build/logs/simulator-smoke.log
+          sleep 6
+          xcrun simctl io "$UDID" screenshot ios/build/logs/ipad-simulator-launch.png || true
+          xcrun simctl terminate "$UDID" app.worshipflow.ipad || true
+          xcrun simctl shutdown "$UDID" || true
+
+      - name: Upload Xcode build logs and simulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs-${{ github.run_number }}
+          path: ios/build/logs/
+          retention-days: 14
+
+      - name: Upload unsigned iPadOS Simulator app bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worshipflow-ipad-simulator-unsigned-${{ github.run_number }}
+          path: ios/build/artifacts/WorshipFlow-iPadSimulator-unsigned.zip
+          retention-days: 14
