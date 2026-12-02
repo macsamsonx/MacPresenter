@@ -6,9 +6,9 @@ dist/
 dist-ssr/
 *.local
 
-# Native builds (generated on macOS/Xcode)
-ios/
-android/
+# Native builds (generated on macOS/Xcode at project root)
+/ios/
+/android/
 
 # Local sync runtime state
 .worshipflow-devices.json
