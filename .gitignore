@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.local
+
+# Native builds (generated on macOS/Xcode)
+ios/
+android/
+
+# Local sync runtime state
+.worshipflow-devices.json
+.worshipflow-media/
+
+# Logs & OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Test coverage
+coverage/

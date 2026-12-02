@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
+
+@theme {
+  --color-wf-bg: #101216;
+  --color-wf-panel: #1C2027;
+  --color-wf-surface: #232832;
+  --color-wf-border: #303640;
+  --color-wf-accent: #3B82F6;
+  --color-wf-live: #22C55E;
+  --color-wf-preview: #F59E0B;
+  --color-wf-blackout: #EF4444;
+  --color-wf-text: #F5F5F5;
+  --color-wf-muted: #9CA3AF;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  --wf-bg: #101216;
+  --wf-panel: #1C2027;
+  --wf-surface: #232832;
+  --wf-border: #303640;
+  --wf-accent: #3B82F6;
+  --wf-live: #22C55E;
+  --wf-preview: #F59E0B;
+  --wf-blackout: #EF4444;
+  --wf-text: #F5F5F5;
+  --wf-muted: #9CA3AF;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--wf-bg);
+  color: var(--wf-text);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Precision broadcast console scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #303640 #101216;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #101216;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #303640;
+  border-radius: 2px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #465060;
+}
+
+/* Subtle ambient keyframes for built-in offline motion backgrounds */
+@keyframes wfDriftSlow {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1.06);
+  }
+  50% {
+    transform: translate3d(2%, 1.5%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(-2%, -1%, 0) scale(1.06);
+  }
+}
+
+@keyframes wfPulseSoft {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.wf-motion-drift {
+  animation: wfDriftSlow 22s ease-in-out infinite;
+}
+
+.wf-motion-pulse {
+  animation: wfPulseSoft 14s ease-in-out infinite;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
