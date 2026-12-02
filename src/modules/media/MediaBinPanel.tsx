@@ -133,39 +133,48 @@ export const MediaBinPanel: React.FC<MediaBinPanelProps> = ({ variant }) => {
       />
 
       {/* Header / Filter Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#303640] px-2.5 py-1.5">
-        <div className="flex items-center gap-1 overflow-x-auto">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[#303640] px-2.5">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
           {isBottom && (
-            <span className="mr-1.5 text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+            <span className="mr-1 shrink-0 text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
               Media
             </span>
           )}
           {FILTER_TABS.map((tab) => {
             const active = mediaFilter === tab.id;
+            const shortLabel =
+              tab.id === 'all'
+                ? 'All'
+                : tab.id === 'image'
+                  ? 'Images'
+                  : tab.id === 'video'
+                    ? 'Videos'
+                    : 'Solids';
             return (
               <button
                 key={tab.id}
                 type="button"
+                title={tab.label}
                 onClick={() => setMediaFilter(tab.id)}
-                className={`h-7 shrink-0 rounded-xs px-2 text-[11px] font-medium transition-colors ${
+                className={`h-6 shrink-0 rounded-xs px-2 text-[11px] font-medium transition-colors ${
                   active
                     ? 'bg-[#3B82F6] text-white'
                     : 'border border-transparent text-[#9CA3AF] hover:border-[#303640] hover:bg-[#101216] hover:text-[#F5F5F5]'
                 }`}
               >
-                {isBottom ? tab.label : tab.id === 'all' ? 'All' : tab.label.split(' ')[0]}
+                {shortLabel}
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {isBottom && (
             <button
               type="button"
               onClick={() => clearBackground()}
               title="Clear active background layer"
-              className="h-7 rounded-xs border border-[#303640] bg-[#101216] px-2 text-[11px] font-medium text-[#9CA3AF] hover:border-[#F59E0B] hover:text-[#F5F5F5]"
+              className="h-6 rounded-xs border border-[#303640] bg-[#101216] px-2 text-[10px] font-medium text-[#9CA3AF] hover:border-[#F59E0B] hover:text-[#F5F5F5]"
             >
               Clear BG
             </button>
@@ -173,17 +182,17 @@ export const MediaBinPanel: React.FC<MediaBinPanelProps> = ({ variant }) => {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex h-7 items-center gap-1.5 rounded-xs border border-[#3B82F6]/60 bg-[#3B82F6]/15 px-2.5 text-[11px] font-medium text-[#F5F5F5] transition-colors hover:bg-[#3B82F6]"
+            className="flex h-6 items-center gap-1 rounded-xs border border-[#3B82F6]/60 bg-[#3B82F6]/15 px-2 text-[10px] font-medium text-[#F5F5F5] transition-colors hover:bg-[#3B82F6]"
           >
-            <Upload className="h-3.5 w-3.5" />
-            Import Media
+            <Upload className="h-3 w-3" />
+            Import
           </button>
           {isBottom && (
             <button
               type="button"
               onClick={() => toggleBottomPanelCollapsed()}
               title={bottomPanelCollapsed ? 'Expand media panel' : 'Collapse media panel'}
-              className="flex h-7 w-7 items-center justify-center rounded-xs border border-[#303640] bg-[#101216] text-[#9CA3AF] hover:text-[#F5F5F5]"
+              className="flex h-6 w-6 items-center justify-center rounded-xs border border-[#303640] bg-[#101216] text-[#9CA3AF] hover:text-[#F5F5F5]"
             >
               {bottomPanelCollapsed ? (
                 <ChevronUp className="h-3.5 w-3.5" />

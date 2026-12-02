@@ -57,7 +57,7 @@ export const SlideGrid: React.FC = () => {
     }));
   }, [presentation]);
 
-  const cardMinWidth = Math.round(212 * slideGridScale);
+  const cardMinWidth = Math.round(174 * slideGridScale);
 
   if (!presentation) {
     return (

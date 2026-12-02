@@ -247,7 +247,11 @@ export const PlaylistPanel: React.FC = () => {
                   </div>
                 </button>
 
-                <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
+                <div
+                  className={`shrink-0 items-center gap-0.5 ${
+                    isSelected ? 'flex' : 'hidden group-hover:flex'
+                  }`}
+                >
                   <button
                     type="button"
                     disabled={idx === 0}
